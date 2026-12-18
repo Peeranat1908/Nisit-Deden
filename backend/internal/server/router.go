@@ -16,6 +16,8 @@ import (
 	"backend/internal/middleware"
 	"backend/internal/repository"
 	"backend/internal/usecase"
+	"os"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
@@ -27,15 +29,38 @@ func SetupRoutes(app *fiber.App, db *gorm.DB) {
 	// Middleware พื้นฐาน
 	app.Use(logger.New())
 
+	originSet := map[string]struct{}{
+		"http://localhost:3000":                {},
+		"https://student-award-frontend.vercel.app": {},
+		"http://uat-youth-team.k8s.dev":        {},
+		"http://prod-youth-team.k8s.dev":       {},
+	}
+	for _, envKey := range []string{"FRONTEND_ORIGIN", "FRONTEND_BASE_URL"} {
+		if raw := os.Getenv(envKey); raw != "" {
+			for _, part := range strings.Split(raw, ",") {
+				cleaned := strings.TrimRight(strings.TrimSpace(part), "/")
+				if cleaned != "" && cleaned != "*" {
+					originSet[cleaned] = struct{}{}
+				}
+			}
+		}
+	}
+	origins := make([]string, 0, len(originSet))
+	for o := range originSet {
+		origins = append(origins, o)
+	}
+
 	app.Use(cors.New(cors.Config{
-		// 🚨 ตรวจสอบให้แน่ใจว่าไม่มีเว้นวรรคหลังเครื่องหมายคอมม่า (,)
-		// และห้ามมีเครื่องหมาย * อยู่ใน string นี้เด็ดขาด
-		AllowOrigins:     "http://localhost:3000,https://student-award-frontend.vercel.app,http://uat-youth-team.k8s.dev,http://prod-youth-team.k8s.dev",
-		AllowMethods:     "GET,POST,PUT,DELETE,OPTIONS",
+		AllowOrigins:     strings.Join(origins, ","),
+		AllowMethods:     "GET,POST,PUT,PATCH,DELETE,OPTIONS",
 		AllowHeaders:     "Origin, Content-Type, Accept, Authorization, X-Requested-With",
 		ExposeHeaders:    "Content-Length",
 		AllowCredentials: true,
 	}))
+
+	app.Get("/health", func(c *fiber.Ctx) error {
+		return c.JSON(fiber.Map{"status": "ok"})
+	})
 
 	app.Static("/uploads", "./uploads")
 	// --- 1. Infrastructure / Config ---

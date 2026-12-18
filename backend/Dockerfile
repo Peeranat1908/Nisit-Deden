@@ -1,15 +1,16 @@
 FROM golang:1.25.5-alpine AS builder
 WORKDIR /app
-COPY . .
+COPY go.mod go.sum ./
 RUN go mod download
-RUN go build -o main ./main.go
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o main ./main.go
 
-# Use a minimal image for running
-FROM alpine:latest
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=builder /app/main ./main
 COPY --from=builder /app/config ./config
 COPY --from=builder /app/migration ./migration
-RUN mkdir -p ./uploads
+RUN mkdir -p ./uploads/pdf
 EXPOSE 8080
 CMD ["./main"]
